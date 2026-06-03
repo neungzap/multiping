@@ -1,0 +1,30 @@
+# PyInstaller build output
+build/
+dist/
+*.spec.bak
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment
+venv/
+env/
+.venv/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+*.iconset/
+
+# App data / user settings (stored in ~/Library)
+*.json.bak
+
+# IDE
+.vscode/
+.idea/
+*.swp
