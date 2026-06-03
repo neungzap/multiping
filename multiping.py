@@ -3,6 +3,7 @@
 ║               MultiPing — Network Monitor v6.0                   ║
 ║  Author  : Sittichai Taykum  |  CCIE #67220                      ║
 ║  Facebook: facebook.com/neung.zap                                ║
+║  GitHub  : github.com/neungzap/multiping                         ║
 ╚══════════════════════════════════════════════════════════════════╝
 pip install customtkinter openpyxl psutil
 """
@@ -39,6 +40,7 @@ APP_VERSION = "6.0.0"
 AUTHOR      = "Sittichai Taykum"
 CCIE        = "CCIE #67220"
 FACEBOOK    = "facebook.com/neung.zap"
+GITHUB      = "github.com/neungzap/multiping"
 
 # ── Storage ───────────────────────────────────────────────────────
 if sys.platform == "darwin":
@@ -1103,7 +1105,7 @@ class MultiPingApp(ctk.CTk):
         right_sb.pack(side="right", padx=12)
 
         tk.Label(right_sb,
-                  text=f"{AUTHOR}  ·  {CCIE}  ·  {FACEBOOK}",
+                  text=f"{AUTHOR}  ·  {CCIE}  ·  {FACEBOOK}  ·  {GITHUB}",
                   font=("Segoe UI", 10),
                   bg=C["surface"], fg=C["border"]).pack(side="right", padx=(12, 0))
 
@@ -1683,7 +1685,8 @@ class MultiPingApp(ctk.CTk):
         info = ctk.CTkFrame(w, corner_radius=10)
         info.pack(padx=28, fill="x")
         for label, val in [("Author", AUTHOR), ("CCIE", CCIE),
-                            ("Facebook", FACEBOOK)]:
+                            ("Facebook", FACEBOOK),
+                            ("GitHub", GITHUB)]:
             row = ctk.CTkFrame(info, fg_color="transparent")
             row.pack(fill="x", padx=14, pady=5)
             ctk.CTkLabel(row, text=f"{label}:", width=76, anchor="w",
