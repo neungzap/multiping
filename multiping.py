@@ -1104,10 +1104,37 @@ class MultiPingApp(ctk.CTk):
         right_sb = tk.Frame(sb, bg=C["surface"])
         right_sb.pack(side="right", padx=12)
 
+        # Author + CCIE — แสดงอย่างเดียว
         tk.Label(right_sb,
-                  text=f"{AUTHOR}  ·  {CCIE}  ·  {FACEBOOK}  ·  {GITHUB}",
+                  text=f"{AUTHOR}  ·  {CCIE}",
                   font=("Segoe UI", 10),
-                  bg=C["surface"], fg=C["border"]).pack(side="right", padx=(12, 0))
+                  bg=C["surface"], fg=C["border"]
+                  ).pack(side="right", padx=(0, 4))
+
+        tk.Label(right_sb, text="·",
+                  font=("Segoe UI", 10),
+                  bg=C["surface"], fg=C["border"]
+                  ).pack(side="right")
+
+        # Facebook + GitHub — คลิกเพื่อ copy
+        _link_text = f"{FACEBOOK}  ·  {GITHUB}"
+        _copy_text  = f"{FACEBOOK}\n{GITHUB}"
+        sb_link = tk.Label(right_sb,
+                            text=_link_text,
+                            font=("Segoe UI", 10, "underline"),
+                            bg=C["surface"], fg=C["accent"],
+                            cursor="hand2")
+        sb_link.pack(side="right", padx=(4, 0))
+
+        def _sb_copy(e):
+            self.clipboard_clear()
+            self.clipboard_append(_copy_text)
+            sb_link.configure(fg=C["success"], text="✓ Copied!")
+            sb_link.after(1500, lambda: sb_link.configure(
+                fg=C["accent"], text=_link_text))
+
+        sb_link.bind("<Button-1>", _sb_copy)
+        sb_link.bind("<Button-3>", _sb_copy)
 
         tk.Frame(right_sb, width=1, bg=C["border"]).pack(
             side="right", fill="y", pady=4, padx=6)
@@ -1666,12 +1693,24 @@ class MultiPingApp(ctk.CTk):
     # About
     # ══════════════════════════════════════════════════════════════
 
+    def _copy_to_clipboard(self, text: str, feedback_lbl=None):
+        """Copy text to clipboard + แสดง feedback ชั่วคราว"""
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        if feedback_lbl:
+            orig = feedback_lbl.cget("text")
+            feedback_lbl.configure(text="✓ Copied!", text_color=C["success"])
+            feedback_lbl.after(1500,
+                lambda: feedback_lbl.configure(
+                    text=orig, text_color=C["text"]))
+
     def _show_about(self):
         w = ctk.CTkToplevel(self)
         w.title(f"About {APP_NAME}")
-        w.geometry("380x290")
+        w.geometry("420x340")
         w.resizable(False, False)
         w.grab_set(); w.lift()
+
         ctk.CTkLabel(w, text=f"◈ {APP_NAME}",
                       font=ctk.CTkFont(size=26, weight="bold")).pack(pady=(24, 2))
         ctk.CTkLabel(w, text=f"v{APP_VERSION}",
@@ -1681,23 +1720,51 @@ class MultiPingApp(ctk.CTk):
             w,
             text="Ultra-low-resource multi-IP network monitor.\n"
                  "Raw ICMP + asyncio — no subprocess.",
-            font=ctk.CTkFont(size=13), justify="center").pack(pady=12)
+            font=ctk.CTkFont(size=13), justify="center").pack(pady=10)
+
         info = ctk.CTkFrame(w, corner_radius=10)
-        info.pack(padx=28, fill="x")
-        for label, val in [("Author", AUTHOR), ("CCIE", CCIE),
-                            ("Facebook", FACEBOOK),
-                            ("GitHub", GITHUB)]:
+        info.pack(padx=24, fill="x")
+
+        ctk.CTkLabel(info, text="คลิกที่ลิงก์เพื่อ Copy",
+                      font=ctk.CTkFont(size=10),
+                      text_color=C["text_dim"]).pack(pady=(6, 2))
+
+        # Author / CCIE — แสดงอย่างเดียว ไม่ copy
+        for label, val in [("Author", AUTHOR), ("CCIE", CCIE)]:
             row = ctk.CTkFrame(info, fg_color="transparent")
-            row.pack(fill="x", padx=14, pady=5)
+            row.pack(fill="x", padx=14, pady=4)
             ctk.CTkLabel(row, text=f"{label}:", width=76, anchor="w",
                           text_color=C["text_dim"],
                           font=ctk.CTkFont(size=13)).pack(side="left")
             ctk.CTkLabel(row, text=val, anchor="w",
-                          font=ctk.CTkFont(size=13,
-                                            weight="bold")).pack(side="left")
-        ctk.CTkButton(w, text="Close", width=90, corner_radius=6,
+                          font=ctk.CTkFont(size=13, weight="bold")
+                          ).pack(side="left")
+
+        # Facebook / GitHub — คลิกเพื่อ copy ได้
+        for label, val in [("Facebook", FACEBOOK), ("GitHub", GITHUB)]:
+            row = ctk.CTkFrame(info, fg_color="transparent")
+            row.pack(fill="x", padx=14, pady=4)
+            ctk.CTkLabel(row, text=f"{label}:", width=76, anchor="w",
+                          text_color=C["text_dim"],
+                          font=ctk.CTkFont(size=13)).pack(side="left")
+            val_lbl = ctk.CTkLabel(row, text=val, anchor="w",
+                                    cursor="hand2",
+                                    text_color=C["accent"],
+                                    font=ctk.CTkFont(size=13, weight="bold",
+                                                      underline=True))
+            val_lbl.pack(side="left")
+            val_lbl.bind("<Button-1>",
+                          lambda e, v=val, lbl=val_lbl:
+                          self._copy_to_clipboard(v, lbl))
+
+        btn_row = ctk.CTkFrame(w, fg_color="transparent")
+        btn_row.pack(pady=(12, 0))
+        ctk.CTkButton(btn_row, text="Close",
+                       width=90, height=28, corner_radius=6,
                        fg_color=C["accent"], hover_color=C["accent_h"],
-                       command=w.destroy).pack(pady=18)
+                       text_color="#ffffff",
+                       font=ctk.CTkFont(size=12),
+                       command=w.destroy).pack()
 
     # ══════════════════════════════════════════════════════════════
     # Lifecycle
