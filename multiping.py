@@ -13,6 +13,7 @@ import csv
 import ipaddress
 import json
 import os
+import queue
 import re
 import signal
 import socket
@@ -36,7 +37,7 @@ except ImportError:
 
 # ── Metadata ──────────────────────────────────────────────────────
 APP_NAME    = "MultiPing"
-APP_VERSION = "6.0.0"
+APP_VERSION = "6.1.0"
 AUTHOR      = "Sittichai Taykum"
 CCIE        = "CCIE #67220"
 FACEBOOK    = "facebook.com/neung.zap"
@@ -79,7 +80,7 @@ C = {
     "surface":      "#ffffff",
     "surface2":     "#f8f8f8",
     "border":       "#e0e0e0",
-    "grid_outer":   "#000000",   # กรอบนอกตาราง
+    "grid_outer":   "#d0d0d0",   # กรอบนอกตาราง
     "grid_line":    "#cccccc",   # เส้นแบ่งแถว — เทาอ่อน ดูบางลงครึ่งหนึ่ง
     "hdr_bg":       "#f0f0f0",   # header row background
     "hdr_fg":       "#333333",   # header text
@@ -262,8 +263,10 @@ class PingEngine:
         self._running = False
         if self._loop and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._loop.stop)
-        if self._thread:
-            self._thread.join(timeout=3)
+        # Don't join() here — the background thread may still be waiting on
+        # blocking socket I/O (TCP-probe fallback) for a couple of seconds,
+        # and joining would freeze the GUI thread that called stop(). The
+        # thread is a daemon and will exit on its own shortly.
         self._thread = None
 
     def _run(self):
@@ -271,8 +274,11 @@ class PingEngine:
         asyncio.set_event_loop(self._loop)
         try:
             self._loop.run_until_complete(self._forever())
+        except Exception:
+            pass
         finally:
             self._loop.close()
+            self._running = False
 
     async def _forever(self):
         while self._running:
@@ -282,7 +288,10 @@ class PingEngine:
                     *[async_ping(ip) for ip in ips],
                     return_exceptions=True)
                 for ip, res in zip(ips, results):
-                    self._cb(ip, res if isinstance(res, (float, int)) else None)
+                    try:
+                        self._cb(ip, res if isinstance(res, (float, int)) else None)
+                    except Exception:
+                        pass
             await asyncio.sleep(self._interval)
 
 
@@ -666,6 +675,7 @@ class MultiPingApp(ctk.CTk):
         self._history  = load_history()
         self._ip_data  = {}
         self._log_buf  = []
+        self._ui_queue = queue.Queue()
         self._engine   = PingEngine(
             self._on_ping_result,
             float(self._cfg.get("interval", 3)))
@@ -688,6 +698,7 @@ class MultiPingApp(ctk.CTk):
 
         self._build()
         self._start_resource_monitor()
+        self._drain_ui_queue()
 
         if sys.platform != "win32":
             try:
@@ -735,15 +746,16 @@ class MultiPingApp(ctk.CTk):
         # Interval
         tk.Label(inner, text="Interval (s)",
                   font=("Segoe UI", 12),
-                  bg=C["surface"], fg=C["text_dim"]).pack(side="left", padx=(0, 4))
-        iv_w = tk.Frame(inner, bg=C["border"])
-        iv_w.pack(side="left", padx=(0, 20))
-        tk.Entry(iv_w, textvariable=self._iv,
-                  width=5, font=("Segoe UI", 12),
-                  relief="flat", bd=0,
-                  bg=C["surface"], fg=C["text"],
-                  highlightthickness=0,
-                  ).pack(padx=1, pady=1, ipady=3)
+                  bg=C["surface"], fg=C["text_dim"]).pack(side="left", padx=(0, 6))
+        ctk.CTkEntry(
+            inner, textvariable=self._iv,
+            width=52, height=30, corner_radius=6,
+            font=ctk.CTkFont(size=12),
+            fg_color=C["surface2"],
+            border_width=1, border_color=C["border"],
+            text_color=C["text"],
+            justify="center",
+        ).pack(side="left", padx=(0, 20))
 
         # Font size
         tk.Label(inner, text="Font",
@@ -939,7 +951,7 @@ class MultiPingApp(ctk.CTk):
     def _build_kpi(self, parent):
         F = self.F
         strip = tk.Frame(parent, bg=C["bg"])
-        strip.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 0))
+        strip.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 4))
 
         defs = [
             ("Total IPs",    "0",     C["text"],     "🖥"),
@@ -951,16 +963,18 @@ class MultiPingApp(ctk.CTk):
         ]
         self._kpi_lbls = {}
         for i, (label, val, color, icon) in enumerate(defs):
-            card = tk.Frame(strip, bg=C["surface"],
-                             highlightthickness=1,
-                             highlightbackground=C["border"])
-            card.grid(row=0, column=i, padx=4, sticky="nsew")
+            card = ctk.CTkFrame(strip, fg_color=C["surface"],
+                                 corner_radius=10,
+                                 border_width=1, border_color=C["border"])
+            card.grid(row=0, column=i, padx=5, sticky="nsew")
             strip.grid_columnconfigure(i, weight=1)
 
             top = tk.Frame(card, bg=C["surface"])
-            top.pack(fill="x", padx=10, pady=(10, 2))
-            tk.Label(top, text=icon, font=("Segoe UI", 12),
-                      bg=C["surface"], fg=C["accent"]).pack(side="left")
+            top.pack(fill="x", padx=14, pady=(12, 2))
+            badge = tk.Label(top, text=icon, font=("Segoe UI", 12),
+                              bg=C["accent_dim"], fg=C["accent"],
+                              width=2, height=1)
+            badge.pack(side="left")
             tk.Label(top, text=f"  {label}",
                       font=("Segoe UI", F["kpi_lbl"]),
                       bg=C["surface"], fg=C["text_dim"]).pack(side="left")
@@ -968,7 +982,7 @@ class MultiPingApp(ctk.CTk):
             num = tk.Label(card, text=val,
                             font=("Segoe UI", F["kpi_num"], "bold"),
                             bg=C["surface"], fg=color)
-            num.pack(padx=10, pady=(0, 10), anchor="w")
+            num.pack(padx=14, pady=(0, 12), anchor="w")
             self._kpi_lbls[label] = num
 
     # ── Table section ─────────────────────────────────────────────
@@ -992,18 +1006,15 @@ class MultiPingApp(ctk.CTk):
                          self._clear_filter, small=True
                          ).pack(side="right", padx=(4, 0))
 
-        sw = tk.Frame(hdr, bg=C["border"])
-        sw.pack(side="right")
-        self._search_entry = tk.Entry(
-            sw, textvariable=self._sv,
-            font=("Segoe UI", 12), relief="flat",
-            bg=C["surface"], fg=C["text"],
-            insertbackground=C["text"],
-            highlightthickness=1,
-            highlightbackground=C["border"],
-            highlightcolor=C["accent"],
-            width=20)
-        self._search_entry.pack(padx=1, pady=1, ipady=4)
+        self._search_entry = ctk.CTkEntry(
+            hdr, textvariable=self._sv,
+            placeholder_text="Search IP…",
+            width=180, height=28, corner_radius=6,
+            font=ctk.CTkFont(size=12),
+            fg_color=C["surface"],
+            border_width=1, border_color=C["border"],
+            text_color=C["text"])
+        self._search_entry.pack(side="right")
 
         # Outer border frame (black)
         outer = tk.Frame(parent, bg=C["grid_outer"])
@@ -1441,7 +1452,24 @@ class MultiPingApp(ctk.CTk):
     # ══════════════════════════════════════════════════════════════
 
     def _on_ping_result(self, ip, latency):
-        self.after(0, self._upd_ui, ip, latency)
+        # Called from the PingEngine's background thread — never touch
+        # Tk widgets here directly. Queue the result; the main thread
+        # drains it via _drain_ui_queue().
+        self._ui_queue.put((ip, latency))
+
+    def _drain_ui_queue(self):
+        try:
+            while True:
+                ip, latency = self._ui_queue.get_nowait()
+                self._upd_ui(ip, latency)
+        except queue.Empty:
+            pass
+        # If the engine thread died on its own (e.g. an unexpected error),
+        # bring the Start/Stop buttons back in sync instead of leaving
+        # "Stop" stuck as a no-op.
+        if not self._engine.running and self._stop_btn.cget("state") == "normal":
+            self._do_stop()
+        self.after(60, self._drain_ui_queue)
 
     def _make_values(self, d):
         t  = d["total_checks"]
